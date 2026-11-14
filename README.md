@@ -1,0 +1,109 @@
+# wt-modultest
+
+**English** · [Deutsch](README.de.md)
+
+Checks a [webtrees](https://webtrees.net/) custom module against a fresh webtrees installation – a release such as
+2.2.6, or the current development state (`main`, 2.3.0-dev) at an exact commit. One command, about half a minute
+per webtrees version, nothing to configure.
+
+It is meant for module authors who want to know **early** what the next webtrees will change for their module,
+instead of finding out on the day it is released.
+
+An early version: tried on two modules so far, on Linux.
+
+```
+python3 modultest.py path/to/my-module
+```
+
+```
+=== webtrees main@b6b4742bd0 (2026-11-04) ===
+
+  Module _my-module_
+    loaded by webtrees: yes
+    webtrees API used by the module: 3178 references checked, 2 missing, 0 unknown, 0 deprecated, 0 guarded
+      MISSING     Fisharebest\Webtrees\I18N::activeLocales()   (MyModule.php:405)
+      MISSING     Fisharebest\Webtrees\I18N::comparator()   (src/Places.php:141)
+
+  Pages visited as guest, member and admin: 667, failing: 1
+    [module (in the call stack)] HTTP 500, 1x (admin)
+      Route "Fisharebest\Webtrees\Http\RequestHandlers\ControlPanel" not found.
+      at /app/Http/Routing/RouteCollection.php:85
+      e.g. http://127.0.0.1:53617/index.php?route=%2Fmodule%2F_my-module_%2FAdmin
+      same page on webtrees 2.2.6: works there (HTTP 200)
+```
+
+## What it does
+
+1. **Gets webtrees** – a release ZIP, or a branch/tag/commit from git plus `composer install`. No JavaScript build
+   is needed; the built files are in the webtrees repository. Everything is cached in `.cache/`.
+2. **Sets it up** like a person would: setup wizard, SQLite, a small invented demo tree, the accounts `admin` and
+   `member`. PHP's built-in server, on 127.0.0.1 only.
+3. **Links your module** into `modules_v4/` (several modules are possible, e.g. a module and the one it depends on).
+   Your folder is only read.
+4. **Compares the module's code with this webtrees**: every webtrees class, static method and constant the module
+   refers to is looked up. Missing ones are listed with file and line (`MISSING`) – without running the module.
+   Calls on objects whose name no class knows any more are listed as `UNKNOWN`. Where the module asks first
+   (`method_exists`, `class_exists`), it is a switch between versions (`guarded`), not a finding. What webtrees
+   marks `@deprecated` is listed too.
+5. **Walks through all pages it can reach** as guest, member and administrator (GET only, no forms; each kind of
+   page with a couple of examples) – including the pages of the
+   module – and reports every page that fails, with the message and where it was thrown.
+6. **Reads the PHP error log** (warnings, deprecations).
+7. **Cross-checks every failing page on the other webtrees version.** The report says whether the same page fails
+   there too – so an old error is never mistaken for a new one. Pages are visited in a fixed order; two runs on
+   the same state give the same result.
+
+Each finding is marked `[module]`, `[module (in the call stack)]` or `[webtrees]`. The last kind happens without
+the module being involved; that is not the module's fault and may be worth a report to webtrees – after checking
+it on an installation without the module.
+
+## Usage
+
+```
+python3 modultest.py MODULE [MODULE ...] [-w WEBTREES] [--keep] [--json FILE] [--pages N] [--php PHP] [--repo URL]
+```
+
+| `-w` | tests against |
+| - | - |
+| `2.2.6` | that release |
+| `main` | the current development state; the report names the commit and its date |
+| a 40-digit commit id | exactly that commit – use it to find out since when something breaks |
+| `some.zip` / a folder | your own webtrees ZIP or working installation |
+
+Without `-w`: 2.2.6 and `main`. `--keep` leaves the last installation running so you can click around
+(address and password are printed). `--repo` tests against a fork.
+
+Exit code 0: nothing found in the module, 1: findings in the module, 2: webtrees could not be set up.
+
+**Needs** Python 3.9+, git and PHP as webtrees needs it (8.3+ with `pdo_sqlite`, `intl`, `mbstring`, `gd`, `curl`,
+`xml`). Composer is downloaded into `.cache/` if it is not installed.
+
+**Every night, automatically:** copy [`vorlagen/modultest.yml`](vorlagen/modultest.yml) to `.github/workflows/`
+of your module. GitHub then runs the check against the current `main` each night and tells you when it starts failing.
+
+## What it cannot do
+
+- It checks names, not types. A method that returns an enum instead of a string in the new version, or wants one,
+  goes unnoticed – and so does a comparison that silently becomes wrong because of it.
+- Calls on objects (`$tree->something()`) cannot be tied to a class. They are reported only when no class at all
+  knows the name any more.
+- A module that mainly serves JSON to an app has few pages to walk through. There the code comparison does the
+  work, and the rest shows only in your own tests.
+- No JavaScript runs. A module whose pages break only in the browser passes here.
+- Forms are not submitted, nothing is edited. What your module does on POST needs your own tests.
+- The test database is SQLite. Errors that only occur on MySQL or PostgreSQL stay hidden, and a few webtrees pages
+  fail on SQLite on their own (marked `[webtrees]`).
+
+A worked example, with everything the tool found and what it missed:
+[case study api4webtrees](docs/case-study-api4webtrees.md).
+
+## What it is not
+
+Not a verdict on webtrees and not a compatibility list of other people's modules. A development branch is allowed
+to change; this tool only tells a module author what changed for *their* module, and when.
+
+webtrees is written by Greg Roach and the webtrees team. This tool is not part of webtrees.
+
+## Licence
+
+GPL-3.0-or-later, like webtrees. See [LICENSE](LICENSE).

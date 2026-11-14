@@ -1,0 +1,5 @@
+# Heruntergeladene webtrees-Fassungen, Composer, Arbeitsverzeichnisse
+.cache/
+.work/
+__pycache__/
+bericht*.json

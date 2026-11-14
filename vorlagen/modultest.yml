@@ -1,0 +1,45 @@
+# Copy to .github/workflows/modultest.yml of your module.
+# Checks the module every night against the current webtrees main, and on every push against the release.
+# GitHub sends a mail to the repository owner when a scheduled run starts failing.
+#
+# WT_MODULTEST: where wt-modultest lives (owner/repository). While that repository is private, the second
+# checkout needs a token with read access to it (with: token: ${{ secrets.... }}).
+name: webtrees compatibility
+
+on:
+  push:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+env:
+  WT_MODULTEST: thobgg/wt-modultest
+
+jobs:
+  modultest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        webtrees: ["2.2.6", "main"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # webtrees names a module after its folder
+          path: ${{ github.event.repository.name }}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WT_MODULTEST }}
+          path: wt-modultest
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: ctype, curl, gd, iconv, intl, json, mbstring, pdo, pdo_sqlite, session, xml, zip, zlib
+          tools: composer
+      - name: wt-modultest
+        run: python3 wt-modultest/modultest.py "${{ github.event.repository.name }}" -w "${{ matrix.webtrees }}" --json bericht.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: modultest-${{ matrix.webtrees }}
+          path: bericht.json
