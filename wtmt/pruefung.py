@@ -10,7 +10,7 @@ import re
 import subprocess
 import urllib.parse
 
-from .instanz import BAUM, klartext
+from .instanz import BAUM, AnmeldeFehler, klartext
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 
@@ -53,7 +53,16 @@ class Rundgang:
         return "/".join(teile) + "?" + ",".join(schluessel)
 
     def gehen(self, rolle, start_routen):
-        sitzung = self.instanz.sitzung(None if rolle == "guest" else rolle)
+        try:
+            sitzung = self.instanz.sitzung(None if rolle == "guest" else rolle)
+        except AnmeldeFehler as e:
+            # Schon die Anmeldung scheitert: Das ist ein Fund, kein Grund abzubrechen.
+            self.seiten.append((rolle, e.antwort.status, e.antwort.url))
+            fehler = self._fehler(rolle, e.antwort.url, e.antwort)
+            if e.antwort.status < 500:
+                fehler["meldung"] = f"{e} ({fehler['meldung'][:150]})"
+            self.fehler.append(fehler)
+            return
         schlange = [sitzung.url(r) for r in start_routen]
         gesehen, muster, zahl = set(schlange), {}, 0
         namen = [self.instanz.modulname(m) for m in self.instanz.module]
@@ -107,12 +116,27 @@ class Rundgang:
         text = klartext(kasten.group(1) if kasten else antwort.text)
         # Im Kasten steht die Meldung (auch mehrzeilig, z. B. SQL) vor der Fundstelle; auf einer ganzen Seite nur die Zeile.
         ort = re.search((r"(?s)(.{3,600}?)" if kasten else r"([^\n]{3,400}?)") + r"\s+((?:…)?/\S+?\.(?:php|phtml)):(\d+)", text)
+        meldung = " ".join(ort.group(1).split()) if ort else " ".join(text.split())[:200]
+        stelle = f"{ort.group(2)}:{ort.group(3)}" if ort else ""
+        if not meldung:
+            # Leere Antwort: ein PHP-Fehler, bevor webtrees eine Seite bauen konnte (etwa ein Fehler beim Laden einer
+            # Klasse). Der eingebaute Server schreibt ihn in sein Protokoll: "[500]: GET /... - Meldung in Datei on line N"
+            meldung, stelle, text = self._aus_serverlog() or ("no response", "", "")
         return {
             "rolle": rolle, "url": url, "rel": url[len(self.instanz.basis):], "status": antwort.status,
-            "meldung": " ".join(ort.group(1).split()) if ort else (" ".join(text.split())[:200] or "no response"),
-            "ort": f"{ort.group(2)}:{ort.group(3)}" if ort else "",
-            "spur": text,
+            "meldung": meldung, "ort": stelle, "spur": stelle + "\n" + text,
         }
+
+    def _aus_serverlog(self):
+        try:
+            zeilen = open(self.instanz.serverlog, encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            return None
+        for zeile in reversed(zeilen[-200:]):
+            treffer = re.search(r"\[500\]: \w+ \S+ - (.*?) in (/\S+?\.(?:php|phtml))(?: on line |:)(\d+)", zeile)
+            if treffer:
+                return treffer.group(1).strip(), f"{treffer.group(2)}:{treffer.group(3)}", zeile
+        return None
 
 
 def protokoll(pfad):
@@ -169,9 +193,10 @@ def alles(instanz, max_seiten=2000):
 
     for name in ergebnis["module"]:
         ergebnis["module"][name]["geladen"] = name in gang.modul_gesehen
+    ergebnis["theme"] = instanz.theme
     ergebnis["seiten"] = len(gang.seiten)
     ergebnis["nicht_besucht"] = gang.uebrig
-    ergebnis["hinweise"] = gang.hinweise
+    ergebnis["hinweise"] = [{**h, "text": kurz(h["text"], instanz)} for h in gang.hinweise]
 
     # Gleiche Fehler zusammenfassen: eine Meldung, wie oft, eine Beispielseite.
     gruppen = {}
@@ -195,4 +220,8 @@ def alles(instanz, max_seiten=2000):
 
 def gegenprobe(instanz, rolle, rel):
     """Dieselbe Seite in einer anderen webtrees-Fassung aufrufen: Scheitert sie dort auch? Ergebnis: HTTP-Status."""
-    return instanz.sitzung(None if rolle == "guest" else rolle).holen(instanz.basis + rel).status
+    try:
+        return instanz.sitzung(None if rolle == "guest" else rolle).holen(instanz.basis + rel).status
+    except AnmeldeFehler as e:
+        # Dort geht schon die Anmeldung nicht: Die Seite ist fuer diese Rolle nicht erreichbar.
+        return e.antwort.status if e.antwort.status >= 500 else 0

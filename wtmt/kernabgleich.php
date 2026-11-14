@@ -13,9 +13,9 @@
  * Dafuer gibt es eine grobe Probe: Kennt in diesem webtrees (app/, vendor/), im Modul und in PHP selbst KEINE Klasse
  * eine Methode oder Konstante dieses Namens, ist der Aufruf sehr wahrscheinlich tot ("unknown").
  *
- * Fragt die Funktion, in der der Verweis steht, mit method_exists(), class_exists(), enum_exists(),
- * interface_exists() oder defined() nach, was es gibt (oder steht der Name irgendwo in der Datei in so einer Frage),
- * hat das Modul eine Weiche fuer mehrere webtrees-Fassungen: der Fund gilt als "guarded".
+ * Steht der Verweis in einem Zweig, dessen Bedingung mit method_exists(), class_exists(), version_compare() ...
+ * nachfragt (oder steht der Name irgendwo in der Datei in so einer Frage), hat das Modul eine Weiche fuer mehrere
+ * webtrees-Fassungen: der Fund gilt als "guarded".
  *
  * Ausgabe: JSON {geprueft: int, funde: [{datei, zeile, art, name, grund, anzahl}],
  *                aufrufe: {"M:klasse::methode"|"O:methode"|"F:funktion": {datei, zeile, anzahl, weiche}},
@@ -37,7 +37,7 @@ require $wt . '/vendor/autoload.php';
 
 const KERN      = 'fisharebest\\webtrees\\';
 const AUSLASSEN = ['vendor', 'node_modules', 'tests', 'test', 'tmp', '.git', '.work', '.cache'];
-const WEICHEN   = ['method_exists', 'class_exists', 'enum_exists', 'interface_exists', 'trait_exists', 'defined', 'is_callable', 'function_exists'];
+const WEICHEN   = ['version_compare', 'method_exists', 'class_exists', 'enum_exists', 'interface_exists', 'trait_exists', 'defined', 'is_callable', 'function_exists'];
 
 /**
  * Wie viele Argumente stehen in der Klammer ab Token $auf ("("), und welche sind benannt?
@@ -80,6 +80,126 @@ function argumente(array $t, int $auf): array
     return [max(0, $zahl), $benannt];
 }
 
+/**
+ * Bereiche (Token-Indizes), die hinter einer Versionsweiche stehen:
+ * - if/elseif/else-Ketten, in deren Bedingung method_exists(), class_exists(), version_compare() ... vorkommt;
+ * - endet ein solcher Zweig mit return oder throw, auch der Rest des umgebenden Blocks (frueher Ausstieg);
+ * - sonst die Anweisung, in der die Abfrage steht (etwa ein ?:-Ausdruck).
+ *
+ * @param list<PhpToken> $t
+ *
+ * @return list<array{0:int,1:int}>
+ */
+function geschuetzt(array $t): array
+{
+    $n = count($t);
+    $auf = static fn (PhpToken $x): bool => in_array($x->text, ['(', '[', '{'], true) || $x->id === T_CURLY_OPEN || $x->id === T_DOLLAR_OPEN_CURLY_BRACES;
+    $zu  = static fn (PhpToken $x): bool => in_array($x->text, [')', ']', '}'], true);
+    $passend = static function (int $start) use ($t, $n, $auf, $zu): int {
+        for ($j = $start, $tiefe = 0; $j < $n; $j++) {
+            if ($auf($t[$j])) {
+                $tiefe++;
+            } elseif ($zu($t[$j]) && --$tiefe === 0) {
+                return $j;
+            }
+        }
+
+        return $n - 1;
+    };
+    $istFrage = static fn (int $j): bool => $t[$j]->id === T_STRING && isset($t[$j + 1]) && $t[$j + 1]->text === '('
+        && in_array(strtolower($t[$j]->text), WEICHEN, true)
+        && !($j > 0 && in_array($t[$j - 1]->id, [T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true));
+    // Ende eines Zweigs, der bei $j beginnt: Block, alternative Syntax oder einzelne Anweisung
+    $koerper = static function (int $j) use ($t, $n, $passend, $auf, $zu): int {
+        if ($j < $n && $t[$j]->text === '{') {
+            return $passend($j);
+        }
+        if ($j < $n && $t[$j]->text === ':') {
+            for ($k = $j; $k < $n; $k++) {
+                if (in_array($t[$k]->id, [T_ENDIF, T_ELSEIF, T_ELSE], true)) {
+                    return $k - 1;
+                }
+            }
+        }
+        for ($k = $j, $tiefe = 0; $k < $n; $k++) {
+            $tiefe += $auf($t[$k]) - $zu($t[$k]);
+            if ($tiefe <= 0 && $t[$k]->text === ';') {
+                return $k;
+            }
+        }
+
+        return $n - 1;
+    };
+    // Ende des innersten Blocks, in dem $j steht
+    $umgebend = static function (int $j) use ($t, $n, $passend): int {
+        for ($k = $j - 1, $tiefe = 0; $k >= 0; $k--) {
+            if ($t[$k]->text === '}') {
+                $tiefe++;
+            } elseif ($t[$k]->text === '{' || $t[$k]->id === T_CURLY_OPEN || $t[$k]->id === T_DOLLAR_OPEN_CURLY_BRACES) {
+                if ($tiefe-- === 0) {
+                    return $passend($k);
+                }
+            }
+        }
+
+        return $n - 1;
+    };
+
+    $bereiche = [];
+    $erledigt = [];
+    for ($i = 0; $i < $n; $i++) {
+        if ($t[$i]->id !== T_IF || isset($erledigt[$i])) {
+            continue;
+        }
+        $frage = $ausstieg = false;
+        $j     = $i;
+        while (true) {
+            $klammer = $passend($j + 1);
+            for ($k = $j + 1; $k <= $klammer; $k++) {
+                $frage = $frage || $istFrage($k);
+            }
+            $ende = $koerper($klammer + 1);
+            for ($k = $klammer + 1; $k <= $ende; $k++) {
+                $ausstieg = $ausstieg || in_array($t[$k]->id, [T_RETURN, T_THROW], true);
+            }
+            $j = $ende + 1;
+            if ($j < $n && $t[$j]->id === T_ELSEIF) {
+                continue;
+            }
+            if ($j < $n && $t[$j]->id === T_ELSE && isset($t[$j + 1]) && $t[$j + 1]->id === T_IF) {
+                $erledigt[$j + 1] = true;
+                $j++;
+                continue;
+            }
+            $ende = $j < $n && $t[$j]->id === T_ELSE ? $koerper($j + 1) : $j - 1;
+            break;
+        }
+        if ($frage) {
+            $bereiche[] = [$i, $ende];
+            if ($ausstieg) {
+                $bereiche[] = [$ende, $umgebend($i)];
+            }
+        }
+    }
+
+    // Abfragen ausserhalb von if: die Anweisung drumherum (z. B. $x = class_exists(...) ? A : B;)
+    for ($i = 0; $i < $n; $i++) {
+        if (!$istFrage($i)) {
+            continue;
+        }
+        for ($von = $i, $tiefe = 0; $von > 0; $von--) {
+            $x = $t[$von - 1];
+            $tiefe += $zu($x) - $auf($x);
+            if ($tiefe < 0 || ($tiefe === 0 && in_array($x->text, [';', '{', '}'], true))) {
+                break;
+            }
+        }
+        $bereiche[] = [$von, $koerper($von)];
+    }
+
+    return $bereiche;
+}
+
 /** @return list<string> */
 function phpDateien(string $ordner): array
 {
@@ -105,10 +225,6 @@ function phpDateien(string $ordner): array
 function verweise(string $pfad): array
 {
     $weichen = [];   // Namen, nach denen gefragt wird
-    $fnWeiche = [];  // Funktionen, die ueberhaupt fragen
-    $fn = $fnZahl = 0;
-    $fnEnde = -1;
-    $fnKommt = false;
     $alle = PhpToken::tokenize((string) file_get_contents($pfad));
     // Leerraum und Kommentare stoeren nur.
     $t = array_values(array_filter($alle, static fn (PhpToken $x): bool => !$x->isIgnorable()));
@@ -140,18 +256,8 @@ function verweise(string $pfad): array
     for ($i = 0; $i < $n; $i++) {
         $tok = $t[$i];
 
-        // In welcher benannten Funktion stehen wir? (Closures und fn zaehlen zur umgebenden Funktion.)
-        if ($tok->id === T_FUNCTION && $fn === 0 && isset($t[$i + 1]) && ($t[$i + 1]->id === T_STRING || $t[$i + 1]->text === '&')) {
-            $fnKommt = true;
-        } elseif ($fnKommt && $tok->text === ';') {
-            $fnKommt = false;
-        } elseif ($fnKommt && $tok->text === '{') {
-            [$fn, $fnEnde, $fnKommt] = [++$fnZahl, $tiefe, false];
-        }
-
         // Weiche: method_exists(X::class, 'name'), class_exists('A\\B'), defined('A::B') ... - alle Namen darin merken.
         if ($tok->id === T_STRING && isset($t[$i + 1]) && $t[$i + 1]->text === '(' && in_array(strtolower($tok->text), WEICHEN, true)) {
-            $fnWeiche[$fn] = true;
             for ($j = $i + 2, $klammern = 1; $j < $n && $klammern > 0; $j++) {
                 $klammern += ($t[$j]->text === '(') - ($t[$j]->text === ')');
                 if ($t[$j]->id === T_CONSTANT_ENCAPSED_STRING) {
@@ -165,26 +271,23 @@ function verweise(string $pfad): array
         // Aufruf einer Funktion: name( - nicht nach ->, ::, function, new
         if ($tok->id === T_STRING && $i > 0 && isset($t[$i + 1]) && $t[$i + 1]->text === '('
             && !in_array($t[$i - 1]->id, [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW, T_NS_SEPARATOR], true)) {
-            $refs[] = ['', $tok->text, 'function', $tok->line, $fn, argumente($t, $i + 1)];
+            $refs[] = ['', $tok->text, 'function', $tok->line, $i, argumente($t, $i + 1)];
         }
 
         // Aufruf an einem Objekt: ->name( und ?->name(
         if (in_array($tok->id, [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true) && isset($t[$i + 2]) && $t[$i + 1]->id === T_STRING && $t[$i + 2]->text === '(') {
-            $refs[] = ['', $t[$i + 1]->text, 'object-method', $tok->line, $fn, argumente($t, $i + 2)];
+            $refs[] = ['', $t[$i + 1]->text, 'object-method', $tok->line, $i, argumente($t, $i + 2)];
         }
         // Konstante an einem Ausdruck: $x::NAME, f()::NAME
         if ($tok->id === T_DOUBLE_COLON && $i > 0 && isset($t[$i + 1]) && $t[$i + 1]->id === T_STRING && !in_array($t[$i - 1]->id, [...$namen, T_STATIC], true)
             && !(isset($t[$i + 2]) && $t[$i + 2]->text === '(')) {
-            $refs[] = ['', $t[$i + 1]->text, 'object-constant', $tok->line, $fn];
+            $refs[] = ['', $t[$i + 1]->text, 'object-constant', $tok->line, $i];
         }
 
         if ($tok->text === '{' || $tok->id === T_CURLY_OPEN || $tok->id === T_DOLLAR_OPEN_CURLY_BRACES) {
             $tiefe++;
         } elseif ($tok->text === '}') {
             $tiefe--;
-            if ($fn !== 0 && $tiefe === $fnEnde) {
-                $fn = 0;
-            }
         } elseif ($tok->id === T_NAMESPACE && isset($t[$i + 1]) && in_array($t[$i + 1]->id, [T_STRING, T_NAME_QUALIFIED], true)) {
             $ns   = $t[$i + 1]->text;
             $uses = [];
@@ -214,7 +317,7 @@ function verweise(string $pfad): array
                         $j += 2;
                     }
                     $uses[strtolower($alias)] = $voll;
-                    $refs[] = [$voll, null, 'class', $t[$j]->line, $fn];
+                    $refs[] = [$voll, null, 'import', $t[$j]->line, $j];
                 }
                 $j++;
             }
@@ -226,27 +329,27 @@ function verweise(string $pfad): array
                 continue;
             }
             if ($glied->id === T_STRING && isset($t[$i + 3]) && $t[$i + 3]->text === '(') {
-                $refs[] = [$klasse, $glied->text, 'method', $tok->line, $fn, argumente($t, $i + 3)];
+                $refs[] = [$klasse, $glied->text, 'method', $tok->line, $i, argumente($t, $i + 3)];
             } elseif ($glied->id === T_STRING) {
-                $refs[] = [$klasse, $glied->text, 'constant', $tok->line, $fn];
+                $refs[] = [$klasse, $glied->text, 'constant', $tok->line, $i];
             } else {
-                $refs[] = [$klasse, null, 'class', $tok->line, $fn];
+                $refs[] = [$klasse, null, 'class', $tok->line, $i];
             }
         } elseif (in_array($tok->id, [T_NEW, T_EXTENDS, T_INSTANCEOF], true) && isset($t[$i + 1]) && in_array($t[$i + 1]->id, $namen, true)) {
             $klasse = $aufloesen($t[$i + 1]);
             if ($klasse !== null) {
-                $refs[] = [$klasse, null, 'class', $tok->line, $fn];
+                $refs[] = [$klasse, null, 'class', $tok->line, $i];
             }
         } elseif ($tok->id === T_IMPLEMENTS) {
             for ($j = $i + 1; $j < $n && $t[$j]->text !== '{'; $j++) {
                 if (in_array($t[$j]->id, $namen, true) && ($klasse = $aufloesen($t[$j])) !== null) {
-                    $refs[] = [$klasse, null, 'class', $t[$j]->line, $fn];
+                    $refs[] = [$klasse, null, 'class', $t[$j]->line, $j];
                 }
             }
         }
     }
 
-    return [$refs, $weichen, $fnWeiche];
+    return [$refs, $weichen, geschuetzt($t)];
 }
 
 /**
@@ -334,13 +437,19 @@ $merken = static function (array &$liste, string $schluessel, string $datei, int
 
 foreach (phpDateien($modul) as $pfad) {
     $datei = substr($pfad, strlen($modul) + 1);
-    [$refs, $weichen, $fnWeiche] = verweise($pfad);
+    [$refs, $weichen, $bereiche] = verweise($pfad);
 
     foreach ($refs as $ref) {
         [$klasse, $glied, $art, $zeile, $fn] = $ref;
         $arg = $ref[5] ?? [0, []];
         // Weiche: der Name wird irgendwo in der Datei abgefragt, oder die Funktion drumherum fragt ueberhaupt nach etwas.
-        $inWeiche = $fn !== 0 && isset($fnWeiche[$fn]);
+        $inWeiche = false;
+        foreach ($bereiche as [$von, $bis]) {
+            if ($fn >= $von && $fn <= $bis) {
+                $inWeiche = true;
+                break;
+            }
+        }
 
         if ($art === 'function') {
             $merken($aufrufe, 'F:' . strtolower((string) $glied), $datei, $zeile, $inWeiche, $arg);
@@ -401,17 +510,35 @@ foreach (phpDateien($modul) as $pfad) {
         if ($grund === null) {
             continue;
         }
-        if ($weiche && $grund !== 'deprecated') {
-            $grund = 'guarded-' . $grund;
-        }
-        // Je Datei und Name eine Zeile, mit der Zahl der Stellen.
+        // Je Datei und Name eine Zeile. Ein blosser `use`-Import schadet PHP nicht; ob ein Fund geschuetzt ist,
+        // entscheiden die Verwendungen. Nur wenn es gar keine gibt, zaehlt der Import.
         $schluessel = $datei . '|' . $name;
-        if (isset($funde[$schluessel])) {
-            $funde[$schluessel]['anzahl']++;
-        } else {
-            $funde[$schluessel] = ['datei' => $datei, 'zeile' => $zeile, 'art' => $fundart, 'name' => $name, 'grund' => $grund, 'anzahl' => 1];
+        $import     = $art === 'import';
+        $f          = &$funde[$schluessel];
+        if ($f === null) {
+            $f = ['datei' => $datei, 'zeile' => $zeile, 'art' => $fundart === 'import' ? 'class' : $fundart, 'name' => $name,
+                  'grund' => $grund, 'anzahl' => 0, 'verwendet' => 0, 'ungeschuetzt' => 0, 'nur_import_zeile' => $zeile];
         }
+        $f['anzahl']++;
+        if (!$import) {
+            if ($f['verwendet'] === 0) {
+                $f['zeile'] = $zeile;
+            }
+            $f['verwendet']++;
+            if (!$weiche) {
+                $f['ungeschuetzt']++;
+            }
+        }
+        unset($f);
     }
 }
+
+foreach ($funde as &$f) {
+    if ($f['grund'] !== 'deprecated' && $f['verwendet'] > 0 && $f['ungeschuetzt'] === 0) {
+        $f['grund'] = 'guarded-' . $f['grund'];
+    }
+    unset($f['verwendet'], $f['ungeschuetzt'], $f['nur_import_zeile']);
+}
+unset($f);
 
 echo json_encode(['geprueft' => $geprueft, 'funde' => array_values($funde), 'aufrufe' => $aufrufe, 'fremd' => $fremd], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";

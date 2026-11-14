@@ -20,7 +20,7 @@ import sys
 from wtmt import instanz as wt_instanz
 from wtmt import pruefung, quelle, vergleich
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -49,7 +49,8 @@ def bericht(name, hinweis, erg):
 
     for modul, m in erg["module"].items():
         print(f"\n  Module {modul}")
-        print(f"    loaded by webtrees: {'yes' if m['geladen'] else 'NOT SEEN on any page (check the control panel)'}")
+        print(f"    loaded by webtrees: {'yes' if m['geladen'] else 'NOT SEEN on any page (check the control panel)'}"
+              + ("   - switched on as the site's theme" if erg.get("theme") == modul else ""))
         gefunden |= not m["geladen"]
         kern = m["kern"]
         nach = {g: [f for f in kern["funde"] if f["grund"] == g]

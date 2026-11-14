@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 – 2026-11-14
+
+Tried on seven widely used modules; three things the tool got wrong are fixed. Worth running again if you tried an
+earlier version.
+
+- **Themes are switched on.** A theme module was linked but webtrees kept its own theme, so the page walk never
+  saw the theme's pages and reported nothing. Now a theme is set as the site's theme before the walk.
+- **A module that breaks the login no longer stops the run.** It is reported as a failing page like any other,
+  with the PHP error that caused it (also when webtrees could not even show an error page).
+- **Version switches are recognised more precisely.** A finding counts as `guarded` only if it sits in a branch
+  that asks first (`if (method_exists(...))`, `if (version_compare(Webtrees::VERSION, ...))`, the code after such
+  a branch returns, or a `?:` expression). Before, any check anywhere in the same function was enough, which hid
+  real findings. `version_compare()` is recognised as a check. A plain `use` line no longer decides anything.
+
 ## 0.2.0 – 2026-11-14
 
 Worth running again if you tried 0.1.0 (`git pull`): this version reports things 0.1.0 could not see.

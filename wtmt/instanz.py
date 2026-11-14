@@ -32,6 +32,14 @@ class Antwort:
         self.status, self.text, self.url, self.art = status, text, url, art
 
 
+class AnmeldeFehler(RuntimeError):
+    """Die Anmeldung ging nicht - meist, weil schon die Anmeldeseite scheitert. `antwort` ist diese Seite."""
+
+    def __init__(self, text, antwort):
+        super().__init__(text)
+        self.antwort = antwort
+
+
 class Sitzung:
     """Ein Browser ohne JavaScript: Cookies, folgt Umleitungen."""
 
@@ -56,10 +64,11 @@ class Sitzung:
         seite = self.holen(self.url("/login"))
         csrf = re.search(r'name="_?csrf"[^>]*(?:content|value)="([^"]+)"', seite.text)
         if not csrf:
-            raise RuntimeError("login page has no CSRF token")
+            raise AnmeldeFehler("the login page does not work", seite)
         self.holen(self.url("/login"), {"_csrf": csrf.group(1), "username": benutzer, "password": PASSWORT})
-        if "/logout" not in urllib.parse.unquote(self.holen(self.url("/tree/" + BAUM)).text):
-            raise RuntimeError(f"login as {benutzer} failed")
+        start = self.holen(self.url("/tree/" + BAUM))
+        if "/logout" not in urllib.parse.unquote(start.text):
+            raise AnmeldeFehler(f"login as {benutzer} failed", start)
         return self
 
 
@@ -72,6 +81,7 @@ class Instanz:
         self.serverlog = os.path.join(arbeit, "server.log")
         self.prozess = None
         self.port = 0
+        self.theme = None
 
     @property
     def basis(self):
@@ -130,7 +140,25 @@ class Instanz:
         self.kommando("user-setting", "member", "verified", "1")
         self.kommando("user-setting", "member", "verified_by_admin", "1")
         self.kommando("user-tree-setting", "member", BAUM, "canedit", "access")
+
+        # Ein Theme wirkt nur, wenn es eingeschaltet ist - sonst liefe der Rundgang im Standard-Theme daran vorbei.
+        self.theme = next((self.modulname(m) for m in self.module if self._ist_theme(m)), None)
+        if self.theme:
+            self.kommando("site-setting", "THEME_DIR", self.theme)
         return self
+
+    @staticmethod
+    def _ist_theme(modul):
+        for ordner, unter, dateien in os.walk(modul):
+            unter[:] = [u for u in unter if u not in ("vendor", "node_modules", "resources", "tests", ".git")]
+            for datei in dateien:
+                if datei.endswith(".php"):
+                    with open(os.path.join(ordner, datei), encoding="utf-8", errors="replace") as f:
+                        # Die Klasse des Moduls muss das Theme sein - eine blosse Erwaehnung reicht nicht.
+                        # Auch geerbt: class X extends MinimalTheme (anonyme Klassen in module.php eingeschlossen).
+                        if re.search(r"\bimplements\b[^{]*\bModuleThemeInterface\b|\bextends\s+\\?(?:\w+\\)*\w*Theme\b", f.read()):
+                            return True
+        return False
 
     def _warten(self):
         ende = time.time() + 20

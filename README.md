@@ -83,7 +83,7 @@ A worked example on a real module, with everything the tool found and what it mi
 
 1. **Gets webtrees** – a release ZIP, or a branch/tag/commit from git plus `composer install`. No JavaScript build
    is needed; the built files are in the webtrees repository. Everything is cached in `.cache/`.
-2. **Sets it up** like a person would: setup wizard, SQLite, a small invented demo tree, the accounts `admin` and
+2. **Sets it up** like a person would (a theme module is switched on as the site's theme): setup wizard, SQLite, a small invented demo tree, the accounts `admin` and
    `member`. PHP's built-in server, on 127.0.0.1 only.
 3. **Links your module** into `modules_v4/` (several modules are possible, e.g. a module and the one it depends on).
    Your folder is only read.

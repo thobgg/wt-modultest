@@ -87,7 +87,7 @@ Ein durchgespieltes Beispiel an einem echten Modul, mit allem, was das Werkzeug 
 
 1. **Holt webtrees** – eine Release-ZIP oder einen Zweig, Tag oder Commit aus Git samt `composer install`. Ein
    JavaScript-Build ist nicht nötig, die gebauten Dateien liegen im webtrees-Repo. Alles landet in `.cache/`.
-2. **Richtet es ein** wie ein Mensch: Einrichtungsassistent, SQLite, ein kleiner erfundener Demobaum, die Konten
+2. **Richtet es ein** wie ein Mensch (ein Theme-Modul wird als Theme der Seite eingeschaltet): Einrichtungsassistent, SQLite, ein kleiner erfundener Demobaum, die Konten
    `admin` und `member`. Der eingebaute PHP-Server, nur auf 127.0.0.1.
 3. **Hängt das Modul ein** in `modules_v4/` (mehrere Module gehen, etwa ein Modul und das, von dem es abhängt).
    Der Modulordner wird nur gelesen.
