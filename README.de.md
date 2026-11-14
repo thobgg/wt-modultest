@@ -70,6 +70,8 @@ Die Ausgabe ist englisch, damit man Funde ohne Übersetzen weitergeben kann.
 | `CHANGED` | den Namen gibt es noch, aber er liefert oder verlangt einen anderen Typ als im anderen webtrees | jeden Aufruf ansehen: Kommt der Code mit dem neuen Typ zurecht? |
 | `LIBRARY` | eine Klasse aus einer Bibliothek, die webtrees nicht mehr mitliefert | ohne sie auskommen oder sie selbst mitbringen |
 | `guarded` | gibt es hier nicht, aber der Code fragt vorher nach (`method_exists`, `class_exists`) | nichts – so unterstützt ein Modul zwei Fassungen |
+| `JS GLOBAL` | eine JavaScript-Bibliothek, die webtrees nicht mehr bereitstellt, etwa jQuery (`$`) | selbst mitliefern oder die Stellen umschreiben; bricht erst im Browser |
+| `JS API` | eine `webtrees.*`-Funktion in JavaScript, die es nicht mehr gibt | den Ersatz nehmen |
 | `deprecated` | webtrees kündigt an, dass es wegfällt | Ersatz einplanen |
 | `[module]` | eine Seite ist im Modul gescheitert | beheben; Meldung und Fundstelle stehen dabei |
 | `[module (in the call stack)]` | eine Seite ist in webtrees gescheitert, aber das Modul hat den Aufruf ausgelöst | meist ein geänderter webtrees-Aufruf im eigenen Code |
@@ -77,7 +79,7 @@ Die Ausgabe ist englisch, damit man Funde ohne Übersetzen weitergeben kann.
 | `same page on …: works there` | die gescheiterte Seite läuft auf dem anderen webtrees | ein neuer Bruch |
 | `same page on …: fails there too` | die Seite scheitert auf beiden | ein alter Fehler, nicht durch die neue Fassung |
 
-`MISSING`, `UNKNOWN` und gescheiterte Seiten mit `[module…]` zählen als Fund (Rückgabewert 1). `CHANGED` und
+`MISSING`, `UNKNOWN`, `JS GLOBAL`, `JS API` und gescheiterte Seiten mit `[module…]` zählen als Fund (Rückgabewert 1). `CHANGED` und
 `LIBRARY` sind Hinweise: Sie sagen, wo man hinsehen muss.
 
 Ein durchgespieltes Beispiel an einem echten Modul, mit allem, was das Werkzeug fand und was nicht:
@@ -105,7 +107,10 @@ Ein durchgespieltes Beispiel an einem echten Modul, mit allem, was das Werkzeug 
    webtrees nicht mehr mitliefert (`LIBRARY`). Die Namen gibt es noch, deshalb fiele es sonst erst auf, wenn der
    Code läuft. Es zählt nur, was das Modul wirklich übergibt: Ein geänderter Parameter mit Vorgabewert, den es nie
    nutzt, wird nicht gemeldet.
-8. **Prüft jede gescheiterte Seite auf der anderen webtrees-Fassung gegen.** Im Bericht steht, ob dieselbe Seite
+8. **Vergleicht das JavaScript, das webtrees bereitstellt** (globale Namen wie jQuery, Funktionen unter
+   `webtrees.*`), zwischen beiden Fassungen und findet, was das Modul davon nutzt (`JS GLOBAL`, `JS API`) – in
+   seinen Skripten und Vorlagen, ohne Browser.
+9. **Prüft jede gescheiterte Seite auf der anderen webtrees-Fassung gegen.** Im Bericht steht, ob dieselbe Seite
    dort auch scheitert – ein alter Fehler sieht so nie wie ein neuer aus. Die Seiten werden in fester Reihenfolge
    besucht; zwei Läufe auf demselben Stand liefern dasselbe Ergebnis.
 
@@ -145,7 +150,8 @@ Moduls kopieren. GitHub prüft dann jede Nacht gegen den aktuellen `main` und me
   es nichts zu vergleichen.
 - Ein Modul, das vor allem JSON für eine App liefert, hat kaum Seiten zum Durchgehen. Dort trägt der Code-Vergleich,
   und den Rest zeigen nur eigene Tests.
-- Es läuft kein JavaScript. Ein Modul, dessen Seiten erst im Browser brechen, besteht hier.
+- Es läuft kein JavaScript. Was webtrees dem JavaScript bereitstellt, wird am Namen verglichen (siehe oben); ein
+  Fehler, der erst beim Ausführen im Browser auftritt, wird nicht gefunden.
 - Formulare werden nicht abgeschickt, nichts wird bearbeitet. Was ein Modul bei POST tut, braucht eigene Tests.
 - Die Testdatenbank ist SQLite. Fehler, die nur mit MySQL oder PostgreSQL auftreten, bleiben verborgen, und einige
   Seiten von webtrees scheitern mit SQLite von sich aus (im Bericht `[webtrees]`).

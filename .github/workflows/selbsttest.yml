@@ -48,6 +48,7 @@ jobs:
               assert erg["seiten"] > 100, (name, erg["seiten"])
               assert all(m["geladen"] for m in erg["module"].values()), name
           assert any("typen" in m for erg in d.values() for m in erg["module"].values())
+          assert any("javascript" in m for erg in d.values() for m in erg["module"].values())
           print("ok")
           PY
       - uses: actions/upload-artifact@v4

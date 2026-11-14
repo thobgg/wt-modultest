@@ -66,6 +66,8 @@ Composer is fetched into `.cache/` if it is not installed.
 | `CHANGED` | the name still exists, but returns or takes a different type than in the other webtrees | look at each call: does your code still work with the new type? |
 | `LIBRARY` | a class from a library webtrees no longer ships | do without it or bring it along |
 | `guarded` | not in this webtrees, but your code asks first (`method_exists`, `class_exists`) | nothing – this is how a module supports two versions |
+| `JS GLOBAL` | a JavaScript library webtrees no longer provides, e.g. jQuery (`$`) | ship it yourself or rewrite those lines; breaks only in the browser |
+| `JS API` | a `webtrees.*` JavaScript function that is gone | use its replacement |
 | `deprecated` | webtrees marks it as going away | plan the replacement |
 | `[module]` | a page failed inside your module | fix it; message and place are shown |
 | `[module (in the call stack)]` | a page failed in webtrees, but your module called it | usually a changed webtrees call in your code |
@@ -73,7 +75,7 @@ Composer is fetched into `.cache/` if it is not installed.
 | `same page on …: works there` | the failing page works on the other webtrees | a new break |
 | `same page on …: fails there too` | the page fails on both | an old error, not caused by the new version |
 
-`MISSING`, `UNKNOWN` and failing pages marked `[module…]` count as findings (exit code 1). `CHANGED` and `LIBRARY`
+`MISSING`, `UNKNOWN`, `JS GLOBAL`, `JS API` and failing pages marked `[module…]` count as findings (exit code 1). `CHANGED` and `LIBRARY`
 are pointers: they tell you where to look.
 
 A worked example on a real module, with everything the tool found and what it missed:
@@ -100,7 +102,10 @@ A worked example on a real module, with everything the tool found and what it mi
    returns an enum instead of a string, a parameter that wants one (`CHANGED`), a library webtrees no longer ships
    (`LIBRARY`). The names still exist, so nothing else would notice before the code runs. Only what the module
    really passes counts: a changed optional parameter it never uses is not reported.
-8. **Cross-checks every failing page on the other webtrees version.** The report says whether the same page fails
+8. **Compares the JavaScript webtrees provides** (globals such as jQuery, functions under `webtrees.*`) between
+   the two versions and finds what the module uses of it (`JS GLOBAL`, `JS API`) – in its scripts and templates,
+   without a browser.
+9. **Cross-checks every failing page on the other webtrees version.** The report says whether the same page fails
    there too – so an old error is never mistaken for a new one. Pages are visited in a fixed order; two runs on
    the same state give the same result.
 
@@ -139,7 +144,8 @@ of your module. GitHub then runs the check against the current `main` each night
 - The type comparison needs two versions in one run (the default). With a single `-w` there is nothing to compare.
 - A module that mainly serves JSON to an app has few pages to walk through. There the code comparison does the
   work, and the rest shows only in your own tests.
-- No JavaScript runs. A module whose pages break only in the browser passes here.
+- No JavaScript runs. What webtrees provides to JavaScript is compared by name (see above); an error that only
+  shows when the code runs in a browser is not found.
 - Forms are not submitted, nothing is edited. What your module does on POST needs your own tests.
 - The test database is SQLite. Errors that only occur on MySQL or PostgreSQL stay hidden, and a few webtrees pages
   fail on SQLite on their own (marked `[webtrees]`).

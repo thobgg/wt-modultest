@@ -18,9 +18,9 @@ import subprocess
 import sys
 
 from wtmt import instanz as wt_instanz
-from wtmt import pruefung, quelle, vergleich
+from wtmt import javascript, pruefung, quelle, vergleich
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -87,6 +87,22 @@ def bericht(name, hinweis, erg):
             print("      findings - check each one.")
         elif typen is not None:
             print(f"    Types changed since {erg['verglichen_mit']} in what the module calls: none")
+
+        skripte = m.get("javascript")
+        if skripte:
+            print(f"    JavaScript from webtrees the module uses, gone since {erg['verglichen_mit']}: {len(skripte)}")
+            for f in skripte:
+                wo = f"({f['datei']}:{f['zeile']}" + (f", {f['anzahl']} uses" if f["anzahl"] > 1 else "") + ")"
+                if f["weiche"]:
+                    print(f"      guarded     {f['name']}   the module ships its own copy   {wo}")
+                elif f["art"] == "js-global":
+                    print(f"      JS GLOBAL   {f['name']}   no longer provided by webtrees   {wo}")
+                else:
+                    print(f"      JS API      {f['name']}   no longer in webtrees' JavaScript   {wo}")
+            print("      These break in the browser, not in PHP - the page walk does not run JavaScript.")
+            gefunden |= any(not f["weiche"] for f in skripte)
+        elif skripte is not None:
+            print(f"    JavaScript from webtrees the module uses, gone since {erg['verglichen_mit']}: none")
 
     print(f"\n  Pages visited as guest, member and admin: {erg['seiten']}, failing: {sum(f['anzahl'] for f in erg['fehler'])}"
           + (f"   (stopped at the limit: {erg['nicht_besucht']} more links not followed, see --pages)" if erg.get("nicht_besucht") else ""))
@@ -175,6 +191,11 @@ def main():
         gut = [(name, erg) for name, _, erg, _ in laeufe if "abbruch" not in erg]
         if len(gut) > 1:
             erste, _ = gut[0]
+            js_erste = javascript.bereitgestellt(ordner[erste])
+            for name, erg in gut[1:]:
+                js_neu = javascript.bereitgestellt(ordner[name])
+                for modul, m in zip(a.module, erg["module"].values()):
+                    m["javascript"] = javascript.aenderungen(js_erste, js_neu, modul)
             try:
                 sig_erste = vergleich.signaturen(a.php, ordner[erste], cache)
                 for name, erg in gut[1:]:

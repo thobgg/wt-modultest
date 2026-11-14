@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 – 2026-11-14
+
+- **New: JavaScript.** webtrees provides JavaScript to modules: libraries as globals (jQuery as `$`, `bootstrap`,
+  `DataTable`, ...) and its own functions under `webtrees.*`. The tool now compares what both webtrees versions
+  provide and searches the module's JavaScript and templates for what it uses. `JS GLOBAL` marks a global that is
+  gone (for example jQuery, which webtrees `main` no longer ships), `JS API` a `webtrees.*` function that is gone.
+  These break only in the browser, so neither the PHP checks nor the page walk could see them. A module that ships
+  its own jQuery is shown as `guarded`. No browser is needed; as with PHP, only names are checked.
+
 ## 0.3.0 – 2026-11-14
 
 Tried on seven widely used modules; three things the tool got wrong are fixed. Worth running again if you tried an
