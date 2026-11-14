@@ -12,14 +12,78 @@ am Tag des Erscheinens zu merken.
 Ein früher Stand: bisher an zwei Modulen erprobt, unter Linux. Was sich zwischen den Versionen geändert hat:
 [CHANGELOG](CHANGELOG.md).
 
+## Schnellstart
+
 ```
-python3 modultest.py pfad/zu/meinem-modul
+git clone https://github.com/thobgg/wt-modultest
+cd wt-modultest
+python3 modultest.py /pfad/zu/meinem-modul
 ```
 
-Die Ausgabe ist englisch, damit man Funde ohne Übersetzen weitergeben kann. Ein Beispiel steht in der
-[englischen Anleitung](README.md).
+`/pfad/zu/meinem-modul` ist der Ordner, in dem die `module.php` liegt – der, den man nach `modules_v4/` kopieren
+würde. Es wird nichts installiert und nichts außerhalb des Ordners `wt-modultest` geschrieben; der Modulordner wird
+nur gelesen.
 
-## Was es tut
+Der erste Lauf lädt webtrees 2.2.6 und den aktuellen `main` (rund 250 MB nach `.cache/`) und dauert ein paar
+Minuten. Danach dauert ein Lauf etwa eine Minute.
+
+**Nötig sind** Python 3.9 oder neuer, git und PHP, wie webtrees es braucht (8.3 oder neuer).
+
+- Debian/Ubuntu: `sudo apt install git python3 php-cli php-sqlite3 php-intl php-mbstring php-gd php-curl php-xml php-zip`
+- macOS: `brew install git python php`
+- Windows: [WSL](https://learn.microsoft.com/windows/wsl/install) nehmen und die Zeile für Debian/Ubuntu. Unter
+  Windows selbst ist es nicht erprobt, und das Einhängen des Modulordners braucht dort besondere Rechte.
+
+Composer wird nach `.cache/` geladen, wenn er nicht installiert ist.
+
+## Den Bericht lesen
+
+Die Ausgabe ist englisch, damit man Funde ohne Übersetzen weitergeben kann.
+
+```
+=== webtrees main@b6b4742bd0 (2026-11-04) ===
+
+  Module _my-module_
+    loaded by webtrees: yes
+    webtrees API used by the module: 3178 references checked, 2 missing, 0 unknown, 0 deprecated, 0 guarded
+      MISSING     Fisharebest\Webtrees\I18N::activeLocales()   (MyModule.php:405)
+      MISSING     Fisharebest\Webtrees\I18N::comparator()   (src/Places.php:141)
+
+  Pages visited as guest, member and admin: 667, failing: 1
+    [module (in the call stack)] HTTP 500, 1x (admin)
+      Route "Fisharebest\Webtrees\Http\RequestHandlers\ControlPanel" not found.
+      at /app/Http/Routing/RouteCollection.php:85
+      e.g. http://127.0.0.1:53617/index.php?route=%2Fmodule%2F_my-module_%2FAdmin
+      same page on webtrees 2.2.6: works there (HTTP 200)
+
+    Types changed since webtrees 2.2.6 in what the module calls (the names still exist): 2 to check
+      CHANGED     ->sex()  [Individual]   returns Sex (was string)   (src/Persons.php:81, 12 calls)
+      CHANGED     response()   parameter 2 $code: HttpStatusCode (was int)   (src/Api.php:366)
+```
+
+
+| Im Bericht | Heißt | Was tun |
+| - | - | - |
+| `loaded by webtrees: yes` | webtrees hat das Modul gefunden und gestartet | – |
+| `MISSING` | eine Klasse, statische Methode oder Konstante von webtrees, die der Code nennt, gibt es in diesem webtrees nicht | ersetzen; Datei und Zeile stehen dabei |
+| `UNKNOWN` | eine Methode an einem Objekt, die in diesem webtrees keine Klasse mehr hat | herausfinden, was sie ersetzt |
+| `CHANGED` | den Namen gibt es noch, aber er liefert oder verlangt einen anderen Typ als im anderen webtrees | jeden Aufruf ansehen: Kommt der Code mit dem neuen Typ zurecht? |
+| `LIBRARY` | eine Klasse aus einer Bibliothek, die webtrees nicht mehr mitliefert | ohne sie auskommen oder sie selbst mitbringen |
+| `guarded` | gibt es hier nicht, aber der Code fragt vorher nach (`method_exists`, `class_exists`) | nichts – so unterstützt ein Modul zwei Fassungen |
+| `deprecated` | webtrees kündigt an, dass es wegfällt | Ersatz einplanen |
+| `[module]` | eine Seite ist im Modul gescheitert | beheben; Meldung und Fundstelle stehen dabei |
+| `[module (in the call stack)]` | eine Seite ist in webtrees gescheitert, aber das Modul hat den Aufruf ausgelöst | meist ein geänderter webtrees-Aufruf im eigenen Code |
+| `[webtrees]` | eine Seite ist ohne Zutun des Moduls gescheitert | nicht das Problem des Moduls; siehe Hinweis im Bericht |
+| `same page on …: works there` | die gescheiterte Seite läuft auf dem anderen webtrees | ein neuer Bruch |
+| `same page on …: fails there too` | die Seite scheitert auf beiden | ein alter Fehler, nicht durch die neue Fassung |
+
+`MISSING`, `UNKNOWN` und gescheiterte Seiten mit `[module…]` zählen als Fund (Rückgabewert 1). `CHANGED` und
+`LIBRARY` sind Hinweise: Sie sagen, wo man hinsehen muss.
+
+Ein durchgespieltes Beispiel an einem echten Modul, mit allem, was das Werkzeug fand und was nicht:
+[Fallbeispiel api4webtrees](docs/beispiel-api4webtrees.md).
+
+## Was es tut, Schritt für Schritt
 
 1. **Holt webtrees** – eine Release-ZIP oder einen Zweig, Tag oder Commit aus Git samt `composer install`. Ein
    JavaScript-Build ist nicht nötig, die gebauten Dateien liegen im webtrees-Repo. Alles landet in `.cache/`.
@@ -67,9 +131,6 @@ werden genannt). Mit `--repo` gegen einen Fork.
 
 Rückgabewert 0: nichts am Modul gefunden, 1: Funde am Modul, 2: webtrees ließ sich nicht einrichten.
 
-**Braucht** Python 3.9+, git und PHP, wie webtrees es braucht (8.3+ mit `pdo_sqlite`, `intl`, `mbstring`, `gd`,
-`curl`, `xml`). Composer wird nach `.cache/` geladen, wenn er nicht installiert ist.
-
 **Jede Nacht von selbst:** [`vorlagen/modultest.yml`](vorlagen/modultest.yml) nach `.github/workflows/` des eigenen
 Moduls kopieren. GitHub prüft dann jede Nacht gegen den aktuellen `main` und meldet sich, sobald es scheitert.
 
@@ -88,9 +149,6 @@ Moduls kopieren. GitHub prüft dann jede Nacht gegen den aktuellen `main` und me
 - Formulare werden nicht abgeschickt, nichts wird bearbeitet. Was ein Modul bei POST tut, braucht eigene Tests.
 - Die Testdatenbank ist SQLite. Fehler, die nur mit MySQL oder PostgreSQL auftreten, bleiben verborgen, und einige
   Seiten von webtrees scheitern mit SQLite von sich aus (im Bericht `[webtrees]`).
-
-Ein durchgespieltes Beispiel mit allem, was das Werkzeug fand und was nicht:
-[Fallbeispiel api4webtrees](docs/beispiel-api4webtrees.md).
 
 ## Was es nicht ist
 

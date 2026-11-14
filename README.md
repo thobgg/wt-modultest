@@ -11,9 +11,30 @@ instead of finding out on the day it is released.
 
 An early version: tried on two modules so far, on Linux. What changed between versions: [CHANGELOG](CHANGELOG.md).
 
+## Quick start
+
 ```
-python3 modultest.py path/to/my-module
+git clone https://github.com/thobgg/wt-modultest
+cd wt-modultest
+python3 modultest.py /path/to/my-module
 ```
+
+`/path/to/my-module` is the folder that contains your `module.php` – the one you would copy into `modules_v4/`.
+Nothing is installed and nothing is written outside the `wt-modultest` folder; your module folder is only read.
+
+The first run downloads webtrees 2.2.6 and the current `main` (about 250 MB into `.cache/`) and takes a few
+minutes. After that a run takes about a minute.
+
+**You need** Python 3.9 or newer, git, and PHP as webtrees needs it (8.3 or newer).
+
+- Debian/Ubuntu: `sudo apt install git python3 php-cli php-sqlite3 php-intl php-mbstring php-gd php-curl php-xml php-zip`
+- macOS: `brew install git python php`
+- Windows: use [WSL](https://learn.microsoft.com/windows/wsl/install) and the Debian/Ubuntu line. It has not been
+  tried on Windows itself, and linking the module folder needs special rights there.
+
+Composer is fetched into `.cache/` if it is not installed.
+
+## Reading the report
 
 ```
 === webtrees main@b6b4742bd0 (2026-11-04) ===
@@ -36,7 +57,29 @@ python3 modultest.py path/to/my-module
       CHANGED     response()   parameter 2 $code: HttpStatusCode (was int)   (src/Api.php:366)
 ```
 
-## What it does
+
+| In the report | Means | What to do |
+| - | - | - |
+| `loaded by webtrees: yes` | webtrees found and started the module | – |
+| `MISSING` | a webtrees class, static method or constant your code names does not exist in this webtrees | replace it; the line shows file and line |
+| `UNKNOWN` | a method called on an object that no class in this webtrees has any more | find out what replaced it |
+| `CHANGED` | the name still exists, but returns or takes a different type than in the other webtrees | look at each call: does your code still work with the new type? |
+| `LIBRARY` | a class from a library webtrees no longer ships | do without it or bring it along |
+| `guarded` | not in this webtrees, but your code asks first (`method_exists`, `class_exists`) | nothing – this is how a module supports two versions |
+| `deprecated` | webtrees marks it as going away | plan the replacement |
+| `[module]` | a page failed inside your module | fix it; message and place are shown |
+| `[module (in the call stack)]` | a page failed in webtrees, but your module called it | usually a changed webtrees call in your code |
+| `[webtrees]` | a page failed without your module being involved | not your problem; see the note in the report |
+| `same page on …: works there` | the failing page works on the other webtrees | a new break |
+| `same page on …: fails there too` | the page fails on both | an old error, not caused by the new version |
+
+`MISSING`, `UNKNOWN` and failing pages marked `[module…]` count as findings (exit code 1). `CHANGED` and `LIBRARY`
+are pointers: they tell you where to look.
+
+A worked example on a real module, with everything the tool found and what it missed:
+[case study api4webtrees](docs/case-study-api4webtrees.md).
+
+## What it does, step by step
 
 1. **Gets webtrees** – a release ZIP, or a branch/tag/commit from git plus `composer install`. No JavaScript build
    is needed; the built files are in the webtrees repository. Everything is cached in `.cache/`.
@@ -83,9 +126,6 @@ Without `-w`: 2.2.6 and `main`. `--keep` leaves the last installation running so
 
 Exit code 0: nothing found in the module, 1: findings in the module, 2: webtrees could not be set up.
 
-**Needs** Python 3.9+, git and PHP as webtrees needs it (8.3+ with `pdo_sqlite`, `intl`, `mbstring`, `gd`, `curl`,
-`xml`). Composer is downloaded into `.cache/` if it is not installed.
-
 **Every night, automatically:** copy [`vorlagen/modultest.yml`](vorlagen/modultest.yml) to `.github/workflows/`
 of your module. GitHub then runs the check against the current `main` each night and tells you when it starts failing.
 
@@ -103,9 +143,6 @@ of your module. GitHub then runs the check against the current `main` each night
 - Forms are not submitted, nothing is edited. What your module does on POST needs your own tests.
 - The test database is SQLite. Errors that only occur on MySQL or PostgreSQL stay hidden, and a few webtrees pages
   fail on SQLite on their own (marked `[webtrees]`).
-
-A worked example, with everything the tool found and what it missed:
-[case study api4webtrees](docs/case-study-api4webtrees.md).
 
 ## What it is not
 
