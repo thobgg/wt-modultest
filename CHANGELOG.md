@@ -2,6 +2,8 @@
 
 ## 0.2.0 – 2026-11-14
 
+Worth running again if you tried 0.1.0 (`git pull`): this version reports things 0.1.0 could not see.
+
 - **New: type comparison between two webtrees versions.** For everything the module calls, the signatures of both
   versions are compared. `CHANGED` marks a method or function that still exists but returns or takes a different
   type (for example `Individual::sex()` returning an enum instead of a string). `LIBRARY` marks a class from a
