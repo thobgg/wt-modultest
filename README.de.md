@@ -24,8 +24,8 @@ python3 modultest.py /pfad/zu/meinem-modul
 würde. Es wird nichts installiert und nichts außerhalb des Ordners `wt-modultest` geschrieben; der Modulordner wird
 nur gelesen.
 
-Der erste Lauf lädt webtrees 2.2.6 und den aktuellen `main` (rund 250 MB nach `.cache/`) und dauert ein paar
-Minuten. Danach dauert ein Lauf etwa eine Minute.
+Der erste Lauf lädt webtrees 2.2.6 und den aktuellen `main` (rund 250 MB nach `.cache/`) und dauert je
+nach Verbindung eine bis einige Minuten. Danach dauert ein Lauf etwa eine Minute.
 
 **Nötig sind** Python 3.9 oder neuer, git und PHP, wie webtrees es braucht (8.3 oder neuer).
 

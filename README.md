@@ -22,8 +22,8 @@ python3 modultest.py /path/to/my-module
 `/path/to/my-module` is the folder that contains your `module.php` – the one you would copy into `modules_v4/`.
 Nothing is installed and nothing is written outside the `wt-modultest` folder; your module folder is only read.
 
-The first run downloads webtrees 2.2.6 and the current `main` (about 250 MB into `.cache/`) and takes a few
-minutes. After that a run takes about a minute.
+The first run downloads webtrees 2.2.6 and the current `main` (about 250 MB into `.cache/`) and takes
+one to a few minutes, depending on your connection. After that a run takes about a minute.
 
 **You need** Python 3.9 or newer, git, and PHP as webtrees needs it (8.3 or newer).
 
