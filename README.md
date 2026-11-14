@@ -9,7 +9,7 @@ per webtrees version, nothing to configure.
 It is meant for module authors who want to know **early** what the next webtrees will change for their module,
 instead of finding out on the day it is released.
 
-An early version: tried on two modules so far, on Linux.
+An early version: tried on two modules so far, on Linux. What changed between versions: [CHANGELOG](CHANGELOG.md).
 
 ```
 python3 modultest.py path/to/my-module
@@ -30,6 +30,10 @@ python3 modultest.py path/to/my-module
       at /app/Http/Routing/RouteCollection.php:85
       e.g. http://127.0.0.1:53617/index.php?route=%2Fmodule%2F_my-module_%2FAdmin
       same page on webtrees 2.2.6: works there (HTTP 200)
+
+    Types changed since webtrees 2.2.6 in what the module calls (the names still exist): 2 to check
+      CHANGED     ->sex()  [Individual]   returns Sex (was string)   (src/Persons.php:81, 12 calls)
+      CHANGED     response()   parameter 2 $code: HttpStatusCode (was int)   (src/Api.php:366)
 ```
 
 ## What it does
@@ -49,7 +53,11 @@ python3 modultest.py path/to/my-module
    page with a couple of examples) – including the pages of the
    module – and reports every page that fails, with the message and where it was thrown.
 6. **Reads the PHP error log** (warnings, deprecations).
-7. **Cross-checks every failing page on the other webtrees version.** The report says whether the same page fails
+7. **Compares the types between the two webtrees versions**, for everything the module calls: a method that now
+   returns an enum instead of a string, a parameter that wants one (`CHANGED`), a library webtrees no longer ships
+   (`LIBRARY`). The names still exist, so nothing else would notice before the code runs. Only what the module
+   really passes counts: a changed optional parameter it never uses is not reported.
+8. **Cross-checks every failing page on the other webtrees version.** The report says whether the same page fails
    there too – so an old error is never mistaken for a new one. Pages are visited in a fixed order; two runs on
    the same state give the same result.
 
@@ -83,10 +91,12 @@ of your module. GitHub then runs the check against the current `main` each night
 
 ## What it cannot do
 
-- It checks names, not types. A method that returns an enum instead of a string in the new version, or wants one,
-  goes unnoticed – and so does a comparison that silently becomes wrong because of it.
-- Calls on objects (`$tree->something()`) cannot be tied to a class. They are reported only when no class at all
-  knows the name any more.
+- Types are compared by signature, not by following the code. `CHANGED` says that a call gets or passes a different
+  type now; whether that breaks depends on what the module does with it. A comparison of two enums that is silently
+  always false looks the same as a harmless change.
+- Calls on objects (`$tree->something()`) cannot be tied to a class. The class named in the report is a guess from
+  the method name; very common names (`->get()`, `->name()`) are left out.
+- The type comparison needs two versions in one run (the default). With a single `-w` there is nothing to compare.
 - A module that mainly serves JSON to an app has few pages to walk through. There the code comparison does the
   work, and the rest shows only in your own tests.
 - No JavaScript runs. A module whose pages break only in the browser passes here.

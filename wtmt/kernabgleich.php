@@ -17,7 +17,9 @@
  * interface_exists() oder defined() nach, was es gibt (oder steht der Name irgendwo in der Datei in so einer Frage),
  * hat das Modul eine Weiche fuer mehrere webtrees-Fassungen: der Fund gilt als "guarded".
  *
- * Ausgabe: JSON {geprueft: int, funde: [{datei, zeile, art, name, grund, anzahl}]}
+ * Ausgabe: JSON {geprueft: int, funde: [{datei, zeile, art, name, grund, anzahl}],
+ *                aufrufe: {"M:klasse::methode"|"O:methode"|"F:funktion": {datei, zeile, anzahl, weiche}},
+ *                fremd: {Klasse: {datei, zeile, anzahl, weiche}}}
  * grund: missing | deprecated | unknown | guarded-missing | guarded-unknown
  */
 
@@ -36,6 +38,47 @@ require $wt . '/vendor/autoload.php';
 const KERN      = 'fisharebest\\webtrees\\';
 const AUSLASSEN = ['vendor', 'node_modules', 'tests', 'test', 'tmp', '.git', '.work', '.cache'];
 const WEICHEN   = ['method_exists', 'class_exists', 'enum_exists', 'interface_exists', 'trait_exists', 'defined', 'is_callable', 'function_exists'];
+
+/**
+ * Wie viele Argumente stehen in der Klammer ab Token $auf ("("), und welche sind benannt?
+ *
+ * @param list<PhpToken> $t
+ *
+ * @return array{0:int,1:list<string>} [Zahl der Argumente nach Position, Namen der benannten]
+ */
+function argumente(array $t, int $auf): array
+{
+    $n = count($t);
+    $tiefe = 0;
+    $zahl = 0;
+    $leer = true;
+    $benannt = [];
+    for ($j = $auf; $j < $n; $j++) {
+        $x = $t[$j]->text;
+        if ($x === '(' || $x === '[' || $x === '{') {
+            $tiefe++;
+            $leer = $leer && $tiefe === 1;
+        } elseif ($x === ')' || $x === ']' || $x === '}') {
+            if (--$tiefe === 0) {
+                break;
+            }
+        } elseif ($tiefe === 1 && $x === ',') {
+            $zahl++;
+            $leer = true;
+        } elseif ($tiefe === 1) {
+            // name: wert - ein benanntes Argument
+            if ($leer && $t[$j]->id === T_STRING && isset($t[$j + 1]) && $t[$j + 1]->text === ':' ) {
+                $benannt[] = $x;
+                $zahl--;
+            }
+            $leer = false;
+        }
+    }
+    // "a, b" hat ein Komma und zwei Argumente; "a, b," ebenfalls; "" hat keins
+    $zahl += $leer ? 0 : 1;
+
+    return [max(0, $zahl), $benannt];
+}
 
 /** @return list<string> */
 function phpDateien(string $ordner): array
@@ -119,9 +162,15 @@ function verweise(string $pfad): array
             }
         }
 
+        // Aufruf einer Funktion: name( - nicht nach ->, ::, function, new
+        if ($tok->id === T_STRING && $i > 0 && isset($t[$i + 1]) && $t[$i + 1]->text === '('
+            && !in_array($t[$i - 1]->id, [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW, T_NS_SEPARATOR], true)) {
+            $refs[] = ['', $tok->text, 'function', $tok->line, $fn, argumente($t, $i + 1)];
+        }
+
         // Aufruf an einem Objekt: ->name( und ?->name(
         if (in_array($tok->id, [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true) && isset($t[$i + 2]) && $t[$i + 1]->id === T_STRING && $t[$i + 2]->text === '(') {
-            $refs[] = ['', $t[$i + 1]->text, 'object-method', $tok->line, $fn];
+            $refs[] = ['', $t[$i + 1]->text, 'object-method', $tok->line, $fn, argumente($t, $i + 2)];
         }
         // Konstante an einem Ausdruck: $x::NAME, f()::NAME
         if ($tok->id === T_DOUBLE_COLON && $i > 0 && isset($t[$i + 1]) && $t[$i + 1]->id === T_STRING && !in_array($t[$i - 1]->id, [...$namen, T_STATIC], true)
@@ -177,7 +226,7 @@ function verweise(string $pfad): array
                 continue;
             }
             if ($glied->id === T_STRING && isset($t[$i + 3]) && $t[$i + 3]->text === '(') {
-                $refs[] = [$klasse, $glied->text, 'method', $tok->line, $fn];
+                $refs[] = [$klasse, $glied->text, 'method', $tok->line, $fn, argumente($t, $i + 3)];
             } elseif ($glied->id === T_STRING) {
                 $refs[] = [$klasse, $glied->text, 'constant', $tok->line, $fn];
             } else {
@@ -263,16 +312,47 @@ function veraltet(string|false $doc): bool
 }
 
 $funde    = [];
+$aufrufe  = [];   // alles, was das Modul an Methoden und Funktionen aufruft - fuer den Typvergleich zweier Fassungen
+$fremd    = [];   // Klassen aus Bibliotheken (weder webtrees noch das Modul selbst)
 $geprueft = 0;
+
+// Je Aufruf die groesste Zahl uebergebener Argumente: Aendert sich ein Parameter, den das Modul nie uebergibt, ist es egal.
+$merken = static function (array &$liste, string $schluessel, string $datei, int $zeile, bool $weiche, array $arg = [0, []]): void {
+    if (isset($liste[$schluessel])) {
+        $e = &$liste[$schluessel];
+        $e['anzahl']++;
+        $e['weiche']  = $e['weiche'] && $weiche;
+        $e['benannt'] = array_values(array_unique([...$e['benannt'], ...$arg[1]]));
+        if ($arg[0] > $e['args']) {
+            [$e['args'], $e['datei'], $e['zeile']] = [$arg[0], $datei, $zeile];
+        }
+    } else {
+        $liste[$schluessel] = ['datei' => $datei, 'zeile' => $zeile, 'anzahl' => 1, 'weiche' => $weiche, 'args' => $arg[0], 'benannt' => $arg[1]];
+    }
+};
 [$methoden, $konstanten] = bekannteNamen([$wt . '/app', $wt . '/vendor', $modul]);
 
 foreach (phpDateien($modul) as $pfad) {
     $datei = substr($pfad, strlen($modul) + 1);
     [$refs, $weichen, $fnWeiche] = verweise($pfad);
 
-    foreach ($refs as [$klasse, $glied, $art, $zeile, $fn]) {
+    foreach ($refs as $ref) {
+        [$klasse, $glied, $art, $zeile, $fn] = $ref;
+        $arg = $ref[5] ?? [0, []];
         // Weiche: der Name wird irgendwo in der Datei abgefragt, oder die Funktion drumherum fragt ueberhaupt nach etwas.
         $inWeiche = $fn !== 0 && isset($fnWeiche[$fn]);
+
+        if ($art === 'function') {
+            $merken($aufrufe, 'F:' . strtolower((string) $glied), $datei, $zeile, $inWeiche, $arg);
+            continue;
+        }
+        if ($art === 'object-method') {
+            $merken($aufrufe, 'O:' . strtolower((string) $glied), $datei, $zeile, $inWeiche, $arg);
+        } elseif ($art === 'method' && str_starts_with(strtolower($klasse), KERN)) {
+            $merken($aufrufe, 'M:' . strtolower($klasse . '::' . $glied), $datei, $zeile, $inWeiche, $arg);
+        } elseif ($klasse !== '' && str_contains($klasse, '\\') && !str_starts_with(strtolower($klasse), KERN)) {
+            $merken($fremd, $klasse, $datei, $zeile, $inWeiche || isset($weichen[strtolower($klasse)]));
+        }
         $grund   = null;
         $fundart = $art;
 
@@ -334,4 +414,4 @@ foreach (phpDateien($modul) as $pfad) {
     }
 }
 
-echo json_encode(['geprueft' => $geprueft, 'funde' => array_values($funde)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+echo json_encode(['geprueft' => $geprueft, 'funde' => array_values($funde), 'aufrufe' => $aufrufe, 'fremd' => $fremd], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";

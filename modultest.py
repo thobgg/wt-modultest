@@ -18,8 +18,9 @@ import subprocess
 import sys
 
 from wtmt import instanz as wt_instanz
-from wtmt import pruefung, quelle
+from wtmt import pruefung, quelle, vergleich
 
+VERSION = "0.2.0"
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -68,6 +69,24 @@ def bericht(name, hinweis, erg):
             print("      guarded: not in this webtrees, but the module asks first (method_exists, class_exists, ...).")
         gefunden |= bool(nach["missing"] or nach["unknown"])
 
+        typen = m.get("typen")
+        if typen:
+            print(f"    Types changed since {erg['verglichen_mit']} in what the module calls (the names still exist): "
+                  f"{len(typen)} to check")
+            for f in typen:
+                wo = f"({f['datei']}:{f['zeile']}" + (f", {f['anzahl']} calls" if f["anzahl"] > 1 else "") + ")"
+                weiche = "   guarded" if f["weiche"] else ""
+                if f["art"] == "library":
+                    print(f"      LIBRARY     {f['name']}   {f['paket']} is no longer shipped with webtrees   {wo}{weiche}")
+                else:
+                    klassen = f"  [{', '.join(f['klassen'][:3])}{', ...' if len(f['klassen']) > 3 else ''}]" if f.get("klassen") else ""
+                    print(f"      CHANGED     {f['name']}{klassen}   {'; '.join(f['was'])}   {wo}{weiche}")
+            print("      CHANGED: the call still works by name, but a type it passes or gets back is different. For calls")
+            print("      on objects the class in [brackets] is a guess from the method name. These are not counted as")
+            print("      findings - check each one.")
+        elif typen is not None:
+            print(f"    Types changed since {erg['verglichen_mit']} in what the module calls: none")
+
     print(f"\n  Pages visited as guest, member and admin: {erg['seiten']}, failing: {sum(f['anzahl'] for f in erg['fehler'])}"
           + (f"   (stopped at the limit: {erg['nicht_besucht']} more links not followed, see --pages)" if erg.get("nicht_besucht") else ""))
     for f in erg["fehler"]:
@@ -112,6 +131,7 @@ def main():
     p.add_argument("--pages", type=int, default=2000,
                    help="upper limit of pages to visit per role (default: 2000, far more than the demo tree has)")
     p.add_argument("--json", metavar="FILE", help="also write the full result as JSON")
+    p.add_argument("--version", action="version", version=f"wt-modultest {VERSION}")
     p.add_argument("--keep", action="store_true", help="keep the last installation running until Ctrl+C")
     a = p.parse_args()
 
@@ -119,13 +139,14 @@ def main():
         if not os.path.isfile(os.path.join(modul, "module.php")):
             sys.exit(f"{modul}: no module.php - this is not a webtrees module folder.")
     fassung, fehlt = php_pruefen(a.php)
-    print(f"wt-modultest - PHP {fassung}" + (f" (PHP extensions not installed here: {', '.join(fehlt)})" if fehlt else ""))
+    print(f"wt-modultest {VERSION} - PHP {fassung}" + (f" (PHP extensions not installed here: {', '.join(fehlt)})" if fehlt else ""))
 
     cache, arbeit = os.path.join(HIER, ".cache"), os.path.join(HIER, ".work")
     ziele = a.webtrees or ["2.2.6", "main"]
     gesamt, gefunden, abbruch = {}, False, False
 
     laeufe = []   # (name, hinweis, ergebnis, instanz)
+    ordner = {}   # name -> webtrees-Ordner, fuer den Typvergleich
     try:
         for nr, angabe in enumerate(ziele):
             print(f"Preparing and checking {angabe} ...", flush=True)
@@ -135,6 +156,7 @@ def main():
                 inst = wt_instanz.Instanz(q.ordner, a.module, os.path.join(arbeit, str(nr)), a.php)
                 inst.aufbauen()
                 laeufe.append((q.name, q.hinweis, pruefung.alles(inst, a.pages), inst))
+                ordner[q.name] = q.ordner
             except (RuntimeError, OSError) as e:
                 laeufe.append((angabe, "", {"abbruch": str(e)}, inst))
                 abbruch = True
@@ -146,6 +168,21 @@ def main():
                 for anderer, _, erg2, inst2 in laeufe:
                     if anderer != name and "abbruch" not in erg2:
                         f["gegenprobe"][anderer] = pruefung.gegenprobe(inst2, f["rolle"], f["rel"])
+
+        # Typvergleich: jede weitere Fassung gegen die zuerst genannte. Was das Modul aufruft, gibt es dort noch -
+        # aber liefert oder verlangt es inzwischen etwas anderes?
+        gut = [(name, erg) for name, _, erg, _ in laeufe if "abbruch" not in erg]
+        if len(gut) > 1:
+            erste, _ = gut[0]
+            try:
+                sig_erste = vergleich.signaturen(a.php, ordner[erste], cache)
+                for name, erg in gut[1:]:
+                    sig = vergleich.signaturen(a.php, ordner[name], cache)
+                    erg["verglichen_mit"] = erste
+                    for m in erg["module"].values():
+                        m["typen"] = vergleich.aenderungen(sig_erste, sig, m["kern"])
+            except RuntimeError as e:
+                print(f"Type comparison skipped: {e}")
 
         for name, hinweis, erg, _ in laeufe:
             gefunden |= bericht(name, hinweis, erg)
@@ -164,9 +201,15 @@ def main():
                 inst.abbauen()
 
     if a.json:
+        for erg in gesamt.values():
+            for m in erg.get("module", {}).values():
+                m["kern"].pop("aufrufe", None)
+                m["kern"].pop("fremd", None)
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump(gesamt, f, indent=2, ensure_ascii=False)
+    offen = sum(len(m.get("typen") or []) for erg in gesamt.values() for m in erg.get("module", {}).values())
     print("\nResult: " + ("findings in the module" if gefunden else "nothing found in the module")
+          + (f", {offen} changed type(s) to check" if offen else "")
           + (" - and at least one webtrees could not be set up" if abbruch else ""))
     sys.exit(2 if abbruch else 1 if gefunden else 0)
 

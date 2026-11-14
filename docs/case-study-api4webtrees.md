@@ -225,11 +225,27 @@ of 69 failed. wt-modultest did not see the causes:
 
 After these corrections all 69 tests pass on 2.2.6 and on `main`.
 
+This section led to version 0.2 of wt-modultest. It compares the types of both versions and now reports for
+api4webtrees 1.26.0, among others:
+
+```
+    Types changed since webtrees 2.2.6 in what the module calls (the names still exist): 15 to check
+      CHANGED     response()   parameter 2 $code: HttpStatusCode (was int)   (src/ReadActions.php:366, 42 calls)
+      CHANGED     Auth::accessLevel()   returns AccessLevel (was int)   (src/MessageActions.php:330, 3 calls)
+      CHANGED     ->accessLevel()  [AbstractModule, Auth, ModuleInterface, ...]   returns AccessLevel (was int)   (src/ReadActions.php:524)
+      CHANGED     ->facts()  [GedcomRecord]   parameter 3 $access_level: ?AccessLevel (was ?int)   (src/MergeActions.php:235, 35 calls)
+      CHANGED     ->sex()  [Individual]   returns Sex (was string)   (src/JsonBuilders.php:82)
+      LIBRARY     Intervention\Image\ImageManager   intervention/image is no longer shipped with webtrees   (src/ReadActions.php:46)
+```
+
+These are the places where the tests had failed – including the two lines on `accessLevel()` behind which the
+silent comparison hides. The tool does not say that the comparison becomes wrong; it says where to look.
+
 What follows from this:
 
-- wt-modultest finds what depends on the **name**: classes, methods and constants that no longer exist. Here that
-  was the larger share of the places, and the one that is tedious to search for without a tool.
-- What depends on the **type** or the **behaviour** is found only by a test that runs the code. For a module that
+- wt-modultest finds what depends on the **name**: classes, methods and constants that no longer exist. And it
+  shows where a **type** has changed – as a pointer, not as a verdict.
+- What depends on the **behaviour** is found only by a test that runs the code. For a module that
   mainly serves JSON, the page walk says little.
 - Both together are the check: wt-modultest as a quick first look and nightly watch, your own tests against the
   same `main` for the rest. And a break without an error message, like the enum comparison, remains a matter of

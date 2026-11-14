@@ -1,0 +1,57 @@
+# Self-test: runs the tool against a public module on every push, with the PHP versions webtrees supports.
+# These are the same steps as in vorlagen/modultest.yml.
+name: self-test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selbsttest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.3", "8.4"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: wt-modultest
+      - uses: actions/checkout@v4
+        with:
+          repository: thobgg/api4webtrees
+          ref: v1.27.0
+          path: api4webtrees
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ctype, curl, gd, iconv, intl, json, mbstring, pdo, pdo_sqlite, session, xml, zip, zlib
+          tools: composer
+      - name: Syntax
+        run: |
+          python3 -m py_compile wt-modultest/modultest.py wt-modultest/wtmt/*.py
+          php -l wt-modultest/wtmt/kernabgleich.php
+          php -l wt-modultest/wtmt/signaturen.php
+      - name: Run against 2.2.6 and main
+        # 0: nothing found, 1: findings in the module (main moves on) - both mean the tool worked. 2 or a crash fails.
+        run: |
+          python3 wt-modultest/modultest.py api4webtrees --json bericht.json || [ $? -eq 1 ]
+      - name: The report must contain both versions and the type comparison
+        run: |
+          python3 - <<'PY'
+          import json
+          d = json.load(open("bericht.json"))
+          assert len(d) == 2, list(d)
+          for name, erg in d.items():
+              assert "abbruch" not in erg, (name, erg)
+              assert erg["seiten"] > 100, (name, erg["seiten"])
+              assert all(m["geladen"] for m in erg["module"].values()), name
+          assert any("typen" in m for erg in d.values() for m in erg["module"].values())
+          print("ok")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bericht-php${{ matrix.php }}
+          path: bericht.json

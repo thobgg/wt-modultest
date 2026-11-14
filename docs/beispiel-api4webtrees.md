@@ -225,11 +225,28 @@ und 51 von 69 schlugen fehl. Die Ursachen sah wt-modultest nicht:
 
 Nach diesen Korrekturen laufen alle 69 Tests auf 2.2.6 und auf `main`.
 
+Aus diesem Abschnitt ist Version 0.2 von wt-modultest entstanden. Sie vergleicht die Typen beider Fassungen und
+meldet für api4webtrees 1.26.0 jetzt unter anderem:
+
+```
+    Types changed since webtrees 2.2.6 in what the module calls (the names still exist): 15 to check
+      CHANGED     response()   parameter 2 $code: HttpStatusCode (was int)   (src/ReadActions.php:366, 42 calls)
+      CHANGED     Auth::accessLevel()   returns AccessLevel (was int)   (src/MessageActions.php:330, 3 calls)
+      CHANGED     ->accessLevel()  [AbstractModule, Auth, ModuleInterface, ...]   returns AccessLevel (was int)   (src/ReadActions.php:524)
+      CHANGED     ->facts()  [GedcomRecord]   parameter 3 $access_level: ?AccessLevel (was ?int)   (src/MergeActions.php:235, 35 calls)
+      CHANGED     ->sex()  [Individual]   returns Sex (was string)   (src/JsonBuilders.php:82)
+      LIBRARY     Intervention\Image\ImageManager   intervention/image is no longer shipped with webtrees   (src/ReadActions.php:46)
+```
+
+Das sind die Stellen, an denen die Tests gescheitert waren – einschließlich der beiden Zeilen zu `accessLevel()`,
+hinter denen der stille Vergleich steckt. Dass der Vergleich falsch wird, sagt das Werkzeug nicht; es sagt, wo man
+hinsehen muss.
+
 Was daraus folgt:
 
-- wt-modultest findet, was am **Namen** hängt: Klassen, Methoden und Konstanten, die es nicht mehr gibt. Das war
-  hier der größere Teil der Stellen und der, den man ohne Werkzeug mühsam sucht.
-- Was am **Typ** oder am **Verhalten** hängt, findet nur ein Test, der den Code ausführt. Für ein Modul, das vor
+- wt-modultest findet, was am **Namen** hängt: Klassen, Methoden und Konstanten, die es nicht mehr gibt. Und es
+  zeigt, wo sich ein **Typ** geändert hat – als Hinweis, nicht als Urteil.
+- Was am **Verhalten** hängt, findet nur ein Test, der den Code ausführt. Für ein Modul, das vor
   allem JSON liefert, sagt der Gang durch die Seiten wenig.
 - Beides zusammen ist die Prüfung: wt-modultest als schneller erster Blick und nächtliche Wache, eigene Tests gegen
   dasselbe `main` für den Rest. Und ein Bruch ohne Fehlermeldung, wie der Enum-Vergleich, bleibt eine Sache für

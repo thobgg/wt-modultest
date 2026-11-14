@@ -9,7 +9,8 @@ eine halbe Minute je webtrees-Fassung, nichts einzustellen.
 Gedacht für Modulentwickler, die **früh** wissen wollen, was das nächste webtrees für ihr Modul ändert – statt es
 am Tag des Erscheinens zu merken.
 
-Ein früher Stand: bisher an zwei Modulen erprobt, unter Linux.
+Ein früher Stand: bisher an zwei Modulen erprobt, unter Linux. Was sich zwischen den Versionen geändert hat:
+[CHANGELOG](CHANGELOG.md).
 
 ```
 python3 modultest.py pfad/zu/meinem-modul
@@ -35,7 +36,12 @@ Die Ausgabe ist englisch, damit man Funde ohne Übersetzen weitergeben kann. Ein
    von Seite mit ein paar Beispielen), auch durch die Seiten des
    Moduls, und meldet jede Seite, die scheitert, mit Meldung und Fundstelle.
 6. **Liest das PHP-Fehlerprotokoll** (Warnungen, Deprecations).
-7. **Prüft jede gescheiterte Seite auf der anderen webtrees-Fassung gegen.** Im Bericht steht, ob dieselbe Seite
+7. **Vergleicht die Typen beider webtrees-Fassungen**, für alles, was das Modul aufruft: eine Methode, die jetzt
+   ein Enum statt einer Zeichenkette liefert, ein Parameter, der eines verlangt (`CHANGED`), eine Bibliothek, die
+   webtrees nicht mehr mitliefert (`LIBRARY`). Die Namen gibt es noch, deshalb fiele es sonst erst auf, wenn der
+   Code läuft. Es zählt nur, was das Modul wirklich übergibt: Ein geänderter Parameter mit Vorgabewert, den es nie
+   nutzt, wird nicht gemeldet.
+8. **Prüft jede gescheiterte Seite auf der anderen webtrees-Fassung gegen.** Im Bericht steht, ob dieselbe Seite
    dort auch scheitert – ein alter Fehler sieht so nie wie ein neuer aus. Die Seiten werden in fester Reihenfolge
    besucht; zwei Läufe auf demselben Stand liefern dasselbe Ergebnis.
 
@@ -69,10 +75,13 @@ Moduls kopieren. GitHub prüft dann jede Nacht gegen den aktuellen `main` und me
 
 ## Was es nicht kann
 
-- Geprüft werden Namen, nicht Typen. Liefert eine Methode ab der neuen Fassung ein Enum statt einer Zeichenkette
-  oder verlangt sie eines, bleibt das unbemerkt – ebenso ein Vergleich, der dadurch still falsch wird.
-- Aufrufe an Objekten (`$tree->irgendwas()`) lassen sich keiner Klasse zuordnen. Gemeldet wird nur, wenn den Namen
-  gar keine Klasse mehr kennt.
+- Typen werden an der Signatur verglichen, nicht am Ablauf des Codes. `CHANGED` heißt: Ein Aufruf bekommt oder
+  übergibt jetzt einen anderen Typ. Ob das bricht, hängt davon ab, was das Modul damit tut. Ein Vergleich zweier
+  Enums, der still immer falsch ist, sieht genauso aus wie eine harmlose Änderung.
+- Aufrufe an Objekten (`$tree->irgendwas()`) lassen sich keiner Klasse zuordnen. Die Klasse im Bericht ist aus dem
+  Methodennamen geraten; sehr häufige Namen (`->get()`, `->name()`) bleiben außen vor.
+- Der Typvergleich braucht zwei Fassungen in einem Lauf (das ist die Voreinstellung). Mit einem einzelnen `-w` gibt
+  es nichts zu vergleichen.
 - Ein Modul, das vor allem JSON für eine App liefert, hat kaum Seiten zum Durchgehen. Dort trägt der Code-Vergleich,
   und den Rest zeigen nur eigene Tests.
 - Es läuft kein JavaScript. Ein Modul, dessen Seiten erst im Browser brechen, besteht hier.
