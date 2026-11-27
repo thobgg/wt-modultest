@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 – 2026-11-27
+
+- A class from a library that webtrees no longer ships is listed once, not once for every package that shares its
+  namespace (for example `Illuminate\Support\Collection`).
+- The self-test also runs every night against the then current webtrees `main`, so a change there that breaks the
+  tool itself shows up within a day.
+
 ## 0.4.0 – 2026-11-14
 
 - **New: JavaScript.** webtrees provides JavaScript to modules: libraries as globals (jQuery as `$`, `bootstrap`,

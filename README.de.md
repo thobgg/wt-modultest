@@ -9,7 +9,7 @@ eine halbe Minute je webtrees-Fassung, nichts einzustellen.
 Gedacht für Modulentwickler, die **früh** wissen wollen, was das nächste webtrees für ihr Modul ändert – statt es
 am Tag des Erscheinens zu merken.
 
-Ein früher Stand: bisher an zwei Modulen erprobt, unter Linux. Was sich zwischen den Versionen geändert hat:
+Ein früher Stand: bisher an neun Modulen erprobt, unter Linux. Was sich zwischen den Versionen geändert hat:
 [CHANGELOG](CHANGELOG.md).
 
 ## Schnellstart

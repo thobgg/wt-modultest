@@ -104,8 +104,13 @@ def aenderungen(alt, neu, kern):
     # Bibliotheken, die webtrees nicht mehr mitliefert
     weg = {paket: raeume for paket, raeume in alt["pakete"].items() if paket not in neu["pakete"]}
     for klasse, wo in sorted(kern.get("fremd", {}).items()):
-        for paket, raeume in weg.items():
-            if any(klasse.lower().startswith(r.lower()) for r in raeume if r):
-                funde.append({"datei": wo["datei"], "zeile": wo["zeile"], "anzahl": wo["anzahl"], "weiche": wo["weiche"],
-                              "art": "library", "name": klasse, "paket": paket})
+        # Mehrere Pakete teilen sich einen Namensraum (Illuminate\Support\...): das mit dem laengsten passenden nehmen,
+        # damit jede Klasse nur einmal erscheint.
+        treffer = [(len(r), paket) for paket, raeume in weg.items() for r in raeume
+                   if r and klasse.lower().startswith(r.lower())]
+        if treffer:
+            funde.append({"datei": wo["datei"], "zeile": wo["zeile"], "anzahl": wo["anzahl"], "weiche": wo["weiche"],
+                          "art": "library", "name": klasse,
+                          # Gleich lange Namensraeume: alle nennen statt eines zu raten
+                          "paket": ", ".join(sorted(p for n, p in treffer if n == max(treffer)[0]))})
     return funde

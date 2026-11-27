@@ -20,7 +20,7 @@ import sys
 from wtmt import instanz as wt_instanz
 from wtmt import javascript, pruefung, quelle, vergleich
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 

@@ -6,6 +6,10 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  # Jede Nacht gegen den dann aktuellen webtrees main: Bricht eine Aenderung dort das Werkzeug selbst, meldet GitHub
+  # das per Mail, bevor es einem Nutzer auffaellt.
+  schedule:
+    - cron: "23 4 * * *"
 
 jobs:
   selbsttest:

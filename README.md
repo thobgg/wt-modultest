@@ -9,7 +9,7 @@ per webtrees version, nothing to configure.
 It is meant for module authors who want to know **early** what the next webtrees will change for their module,
 instead of finding out on the day it is released.
 
-An early version: tried on two modules so far, on Linux. What changed between versions: [CHANGELOG](CHANGELOG.md).
+An early version: tried on nine modules so far, on Linux. What changed between versions: [CHANGELOG](CHANGELOG.md).
 
 ## Quick start
 
