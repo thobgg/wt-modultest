@@ -157,6 +157,45 @@ to change; this tool only tells a module author what changed for *their* module,
 
 webtrees is written by Greg Roach and the webtrees team. This tool is not part of webtrees.
 
+## FAQ
+
+**Does it run on Windows or macOS?**
+It has only been tried on Linux, locally and on GitHub's Ubuntu machines. macOS and Windows (including WSL) have
+not been tried; reports are welcome.
+
+**Does it run my JavaScript?**
+No. It compares what webtrees provides to JavaScript (globals such as jQuery, functions under `webtrees.*`) with the
+names your scripts and templates use. An error that only shows when the code runs in a browser is not found.
+
+**What about MySQL or PostgreSQL?**
+The test installation uses SQLite. Errors that only occur with another database stay hidden.
+
+**Does it tell me what a renamed class is called now?**
+No. It reports that the old name is missing, with file and line. The new name is in the webtrees source; many
+request handlers, for example, moved from `Http\RequestHandlers` to `Http\Controllers` on `main`.
+
+**Can there be false alarms?**
+Yes. `CHANGED` is a pointer, not a verdict: whether a changed type breaks depends on what your code does with it.
+For calls on objects the class is guessed from the method name. Whether a version switch is recognised as
+`guarded` depends on patterns such as `method_exists()`, `class_exists()` and `version_compare()`.
+
+**Is it safe? Does it send anything anywhere?**
+It downloads webtrees from GitHub (and, for a git state, its libraries via Composer), sets it up in `.work/` with
+invented test data and starts PHP's built-in server on 127.0.0.1 only. Your module's code runs inside that test
+installation, as it would in webtrees. Your module folder is only read; nothing about it is sent anywhere.
+
+**Can it create the `conflict` entry for the custom module list?**
+Not by itself. With `--json FILE` it writes the full result in a machine-readable form, which other tools can build
+on.
+
+**Can GitHub run it automatically?**
+[`vorlagen/modultest.yml`](vorlagen/modultest.yml) is a template for a nightly run. The same steps run every night
+in this repository's own self-test; in a module's repository the template has not been tried yet.
+
+**My module needs another module. What now?**
+Give both folders, and both are linked into `modules_v4/`:
+`python3 modultest.py path/to/my-module path/to/other-module`
+
 ## Licence
 
 GPL-3.0-or-later, like webtrees. See [LICENSE](LICENSE).

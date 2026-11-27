@@ -163,6 +163,47 @@ das Werkzeug sagt einem Modulentwickler nur, was sich für *sein* Modul geänder
 
 webtrees stammt von Greg Roach und dem webtrees-Team. Dieses Werkzeug gehört nicht zu webtrees.
 
+## Häufige Fragen
+
+**Läuft es unter Windows oder macOS?**
+Erprobt ist es nur unter Linux, lokal und auf den Ubuntu-Rechnern von GitHub. macOS und Windows (auch WSL) sind nicht
+erprobt; Rückmeldungen sind willkommen.
+
+**Führt es mein JavaScript aus?**
+Nein. Es vergleicht, was webtrees dem JavaScript bereitstellt (globale Namen wie jQuery, Funktionen unter
+`webtrees.*`), mit den Namen, die die Skripte und Vorlagen des Moduls benutzen. Ein Fehler, der erst beim Ausführen im
+Browser auftritt, wird nicht gefunden.
+
+**Und MySQL oder PostgreSQL?**
+Die Testinstallation nutzt SQLite. Fehler, die nur mit einer anderen Datenbank auftreten, bleiben verborgen.
+
+**Sagt es mir, wie eine umbenannte Klasse jetzt heißt?**
+Nein. Es meldet, dass der alte Name fehlt, mit Datei und Zeile. Der neue Name steht im webtrees-Quelltext; viele
+Request-Handler etwa sind auf `main` von `Http\RequestHandlers` nach `Http\Controllers` gewandert.
+
+**Kann es Fehlalarme geben?**
+Ja. `CHANGED` ist ein Hinweis, kein Urteil: Ob ein geänderter Typ bricht, hängt davon ab, was der Code damit tut. Bei
+Aufrufen an Objekten wird die Klasse aus dem Methodennamen geraten. Ob eine Versionsweiche als `guarded` erkannt wird,
+hängt an Mustern wie `method_exists()`, `class_exists()` und `version_compare()`.
+
+**Ist es sicher? Schickt es Daten weg?**
+Es lädt webtrees von GitHub (bei einem Git-Stand auch dessen Bibliotheken über Composer), richtet es mit erfundenen
+Testdaten in `.work/` ein und startet den eingebauten PHP-Server nur auf 127.0.0.1. Der Code des Moduls läuft in
+dieser Testinstallation, so wie er in webtrees laufen würde. Der Modulordner wird nur gelesen; nichts davon wird
+irgendwohin geschickt.
+
+**Kann es den `conflict`-Eintrag für die Modulliste erzeugen?**
+Nicht von selbst. Mit `--json DATEI` schreibt es das vollständige Ergebnis maschinenlesbar heraus; darauf können
+andere Werkzeuge aufbauen.
+
+**Kann GitHub es automatisch laufen lassen?**
+[`vorlagen/modultest.yml`](vorlagen/modultest.yml) ist eine Vorlage für einen nächtlichen Lauf. Dieselben Schritte
+laufen jede Nacht im Selbsttest dieses Repos; im Repo eines Moduls ist die Vorlage noch nicht erprobt.
+
+**Mein Modul braucht ein anderes Modul. Was nun?**
+Beide Ordner angeben, dann werden beide in `modules_v4/` eingehängt:
+`python3 modultest.py pfad/zu/meinem-modul pfad/zum-anderen-modul`
+
 ## Lizenz
 
 GPL-3.0-or-later, wie webtrees. Siehe [LICENSE](LICENSE).
